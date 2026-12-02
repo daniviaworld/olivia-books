@@ -127,7 +127,6 @@ function renderAuth() {
         else {
           const c = await A.createUserWithEmailAndPassword(auth, em, pw);
           await A.updateProfile(c.user, { displayName: $('#an').value.trim() });
-          await A.sendEmailVerification(c.user);
         }
       } catch (x) { err.textContent = authErr(x.code); $('#asub').disabled = false; }
     };
@@ -155,7 +154,7 @@ function renderVerify() {
 function renderPending() {
   cleanup();
   app.innerHTML = `<div class="center-box"><div class="card" style="text-align:center"><div style="font-size:42px">⏳</div><h2>Esperando aprobación</h2>
-  <p class="muted">Olivia tiene que aprobar tu acceso para que puedas leer sus libros. Cuando lo haga, esta pantalla se abrirá sola.</p>
+  <p class="muted">Olivia tiene que aprobar tu acceso para que puedas leer sus libros. <b>Avísala por WhatsApp</b> para que lo haga; cuando lo apruebe, esta pantalla se abrirá sola.</p>
   <button class="btn" id="pout" style="width:100%;justify-content:center">Cerrar sesión</button></div></div>`;
   $('#pout').onclick = () => A.signOut(auth);
 }
@@ -165,7 +164,7 @@ async function handleUser(u) {
   state.user = u;
   if (!u) return renderAuth();
   state.isWriter = (u.email || '').toLowerCase() === WRITER_EMAIL.toLowerCase();
-  if (!u.emailVerified) return renderVerify();
+  if (state.isWriter && !u.emailVerified) return renderVerify();   // la familia no necesita verificar el correo: entra cuando la escritora la aprueba
   if (state.isWriter) { state.approved = true; return route(); }
   const ref = doc(db, 'users', u.uid);
   try {
@@ -183,7 +182,7 @@ A.onAuthStateChanged(auth, handleUser);
 /* ---------- Router ---------- */
 function route() {
   if (!state.user) return;
-  if (!state.user.emailVerified) return renderVerify();
+  if (state.isWriter && !state.user.emailVerified) return renderVerify();
   if (!state.approved) return renderPending();
   cleanup();
   const [, page, id] = location.hash.slice(1).split('/');
@@ -1421,8 +1420,15 @@ async function renderPdfReader(meta, lib, save) {
 
 function renderFamily() {
   app.innerHTML = topbar() + `<div class="container"><a href="#/">← Mis libros</a><h1 class="page-title">Familia y accesos</h1>
-  <p class="muted">Quien se registre aparece aquí. Solo podrá leer tus libros publicados cuando lo apruebes.</p><div class="card users" id="us"><div class="spinner"></div></div></div>`;
+  <p class="muted">Quien se registre aparece aquí. Solo podrá leer tus libros publicados cuando lo apruebes.</p>
+  <div class="card" style="margin-bottom:14px"><b>📲 Invitar a alguien de la familia</b><p class="muted" style="margin:6px 0 10px">Se abre WhatsApp con un mensaje listo: el enlace de la app y lo que tiene que hacer. No necesita ningún código ni correo.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" id="invWa">💬 Invitar por WhatsApp</button><button class="btn" id="invCp">🔗 Copiar enlace</button></div></div>
+  <div class="card users" id="us"><div class="spinner"></div></div></div>`;
   bindTopbar();
+  const link = location.origin + location.pathname.replace(/index\.html$/, ''),
+    msg = `¡Hola! 📖✨ Te invito a leer los libros de Olivia.\n\n1️⃣ Abre este enlace: ${link}\n2️⃣ Pulsa «Registrarme» y escribe tu nombre, tu correo y una contraseña (apúntala).\n3️⃣ Avísame y yo te doy acceso.\n\nSi quieres, añade la app a la pantalla de inicio para abrirla como una app. 💜`;
+  $('#invWa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+  $('#invCp').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Enlace copiado'); } catch { prompt('Copia este enlace:', link); } };
   unsubs.push(onSnapshot(collection(db, 'users'), s => {
     const us = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => Number(a.approved) - Number(b.approved) || (a.name || '').localeCompare(b.name || ''));
     $('#us').innerHTML = us.length ? us.map(u => `<div class="u"><div><b>${esc(u.name)}</b><br><span class="muted" style="font-size:.82rem">${esc(u.email)}</span></div>

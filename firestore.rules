@@ -10,7 +10,6 @@ service cloud.firestore {
     }
     function isApproved() {
       return request.auth != null
-        && request.auth.token.email_verified == true
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true;
     }
@@ -28,6 +27,25 @@ service cloud.firestore {
                     && request.resource.data.approved == false
                     && request.resource.data.keys().hasOnly(['email', 'name', 'approved', 'createdAt']);
       allow update, delete: if isWriter();
+    }
+
+    // Biblioteca de la familia: cualquier persona aprobada comparte; solo el dueño (o Olivia) modifica o quita.
+    match /shared/{id} {
+      allow read: if isWriter() || isApproved();
+      allow create: if (isWriter() || isApproved())
+                    && request.resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['title','author','series','seriesNo','format','size','chunks','ready','cover','ownerUid','ownerName','createdAt']);
+      allow update: if (isWriter() || (isApproved() && resource.data.ownerUid == request.auth.uid))
+                    && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isWriter() || (isApproved() && resource.data.ownerUid == request.auth.uid);
+
+      // Trozos del archivo (cada uno < 1 MB)
+      match /chunks/{n} {
+        function owner() { return get(/databases/$(database)/documents/shared/$(id)).data.ownerUid == request.auth.uid; }
+        allow read: if isWriter() || isApproved();
+        allow create, update: if (isWriter() || isApproved()) && owner();
+        allow delete: if isWriter() || (isApproved() && owner());
+      }
     }
 
     // Libros: la familia lee solo los publicados; solo Olivia escribe.
